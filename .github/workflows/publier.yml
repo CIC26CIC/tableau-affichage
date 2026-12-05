@@ -1,0 +1,62 @@
+name: Publier l'écran
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: publication-ecran
+  cancel-in-progress: false
+
+jobs:
+  publier:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Lire Grist et chiffrer
+        id: gen
+        env:
+          GRIST_DOC_ID: ${{ vars.GRIST_DOC_ID }}
+          GRIST_API_KEY: ${{ secrets.GRIST_API_KEY }}
+          ECRAN_PHRASE: ${{ secrets.ECRAN_PHRASE }}
+          PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+          FORCE: ${{ github.event_name != 'schedule' && '1' || '' }}
+        run: node scripts/publier.mjs
+
+      - name: Préparer GitHub Pages
+        if: steps.gen.outputs.deployer == 'true'
+        uses: actions/configure-pages@v5
+
+      - name: Envoyer le site
+        if: steps.gen.outputs.deployer == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Publier
+        if: steps.gen.outputs.deployer == 'true'
+        uses: actions/deploy-pages@v4
+
+      # GitHub désactive les tâches planifiées d'un dépôt public sans activité depuis 60 jours.
+      - name: Maintenir la tâche planifiée active
+        run: |
+          derniere=$(git log -1 --format=%ct)
+          if [ $(( $(date +%s) - derniere )) -gt $(( 45 * 86400 )) ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+            date -u +%F > site/.maintien
+            git add site/.maintien
+            git commit -m "Maintien de la tâche planifiée [skip ci]"
+            git push
+          fi
