@@ -44,8 +44,20 @@ jobs:
         with:
           path: site
 
+      # GitHub met parfois quelques secondes à rendre l'archive disponible :
+      # en cas d'échec, on attend puis on retente une fois (sans mail d'erreur si la 2e réussit).
       - name: Publier
+        id: deploy1
         if: steps.gen.outputs.deployer == 'true'
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - name: Attendre avant nouvelle tentative
+        if: steps.gen.outputs.deployer == 'true' && steps.deploy1.outcome == 'failure'
+        run: sleep 30
+
+      - name: Publier (2e tentative)
+        if: steps.gen.outputs.deployer == 'true' && steps.deploy1.outcome == 'failure'
         uses: actions/deploy-pages@v4
 
       # GitHub désactive les tâches planifiées d'un dépôt public sans activité depuis 60 jours.
