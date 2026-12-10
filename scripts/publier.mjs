@@ -9,7 +9,8 @@ const {
   GRIST_DOC_ID, GRIST_API_KEY, ECRAN_PHRASE, PAGES_URL = "", FORCE = "", GITHUB_OUTPUT,
 } = process.env;
 const TABLES = ["Bandeau", "Consignes", "Manifestations", "Codes_pompiers", "Numeros_utiles", "Garages",
-  "Types_permanence", "Planning_garages", "Permanence_WE_periode", "Permanence_WE"];
+  "Types_permanence", "Planning_garages", "Permanence_WE_periode", "Permanence_WE",
+  "Blocs_permanence", "Astreintes_semaine"];
 const ITER = 250000;
 const RAFRAICHIR_MIN = 55;   // republie au moins toutes les heures (preuve de bon fonctionnement)
 
