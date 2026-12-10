@@ -82,11 +82,12 @@ html,body{height:100%;overflow:hidden;background:#000;font-family:"Marianne",Ari
 .perm{column-count:2;column-gap:3vh}
 .bloc{break-inside:avoid;background:var(--fond);border-radius:1vh;padding:1.2vh 2vh;margin-bottom:1.8vh;border-left:1vh solid var(--c-perm)}
 .bloc h3{font-size:4.2vh;font-weight:800;text-transform:uppercase;line-height:1.2;background:var(--c-perm);color:#fff;padding:.5vh 1.6vh;border-radius:.6vh;margin-bottom:.8vh;letter-spacing:.03em;box-shadow:0 .3vh 0 rgba(0,0,0,.25)}
-.bloc .hb{font-size:2.1vh;color:var(--gris);font-weight:500}
+.bloc .hb{font-size:2.8vh;font-weight:600;color:#3A3A3A;color:var(--gris);font-weight:500}
 .ligne{display:flex;justify-content:space-between;align-items:center;gap:2vh;padding:.9vh 0;border-top:2px solid #DDD}
 .bloc h3 + .ligne, .bloc .hb + .ligne{border-top:0}
 .ligne .fct{font-size:2vh;color:var(--gris);font-weight:500}
-.ligne .jours{font-size:3.4vh;font-weight:700;color:var(--c-perm);line-height:1.15}
+.ligne .jours{font-size:4vh;font-weight:700;color:var(--c-perm);line-height:1.15}
+.ligne .jours .hor{font-size:3.3vh;color:#3A3A3A;font-weight:600;white-space:nowrap}
 .ligne .qui{font-size:4.8vh;font-weight:700;line-height:1.15}
 .ligne .qui small{display:block;font-size:2.1vh;font-weight:500}
 .ligne .tels{font-size:4.6vh;font-weight:700;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1.2}
@@ -398,9 +399,9 @@ function pagePermanence(p){
   if (!blocs.length) return `<div class="perm-titre">${titre}</div><p class="vide-msg">Tableau de permanence non renseigné.</p>`;
   return `<div class="perm-titre">${titre}</div><div class="perm">` + blocs.map(b =>
     `<div class="bloc"><h3>${esc(b.nom)}</h3>${vide(b.hb) ? "" : `<div class="hb">${esc(b.hb)}</div>`}` + b.l.map(l => {
-      const fct = [l.Fonction, l.Horaire].filter(x => !vide(x)).map(esc).join(" · ");
+      const fct = [l.Fonction].filter(x => !vide(x)).map(esc).join(" · ");
       const tels = (vide(l.Tel_direct) ? "" : `<div>${esc(l.Tel_direct)}</div>`) + (vide(l.Tel_pro) ? "" : `<div class="pro">${esc(l.Tel_pro)}</div>`);
-      return `<div class="ligne"><div>${fct ? `<div class="fct">${fct}</div>` : ""}${vide(l.Jours) ? "" : `<div class="jours">${esc(l.Jours)}</div>`}<div class="qui">${vide(l.Grade) ? "" : `<small>${esc(l.Grade)}</small>`}${esc(l.Nom)}</div></div><div class="tels">${tels}</div></div>`;
+      return `<div class="ligne"><div>${fct ? `<div class="fct">${fct}</div>` : ""}${vide(l.Jours) && vide(l.Horaire) ? "" : `<div class="jours">${esc(l.Jours || "")}${vide(l.Horaire) ? "" : ` <span class="hor">${esc(l.Horaire)}</span>`}</div>`}<div class="qui">${vide(l.Grade) ? "" : `<small>${esc(l.Grade)}</small>`}${esc(l.Nom)}</div></div><div class="tels">${tels}</div></div>`;
   }).join("") + `</div>`).join("") + `</div>`;
 }
 
