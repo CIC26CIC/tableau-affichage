@@ -131,7 +131,7 @@ const HEURE_BASCULE_GARAGES = 8;  // les permanences garages changent à 08:00
 const MANIF_AVANT_H = 24, MANIF_APRES_MIN = 90;
 const MANIF_PAR_PAGE = 4;
 const TABLES = ["Bandeau","Consignes","Manifestations","Codes_pompiers","Numeros_utiles","Garages",
-                "Types_permanence","Planning_garages","Permanence_WE_periode","Permanence_WE"];
+                "Types_permanence","Planning_garages","Permanence_WE_periode","Permanence_WE","Blocs_permanence","Astreintes_semaine"];
 
 const params = new URLSearchParams(location.search);
 const MODE = params.has("demo") ? "demo" : (typeof grist !== "undefined" || params.has("widget")) ? "widget" : params.has("relais") ? "relais" : "chiffre";
@@ -340,14 +340,26 @@ function consignesVisibles(){
     return (!d || d <= auj) && (!f || f >= auj);
   }).sort((a, b) => (a.Date_debut || 0) - (b.Date_debut || 0));
 }
-function periodeWE(){
-  const now = new Date();
-  return (DATA.Permanence_WE_periode || []).find(p => {
-    const d = dateGrist(p.Debut), f = dateGrist(p.Fin); if (!d || !f) return false;
-    const deb = new Date(d); deb.setHours(6, 0, 0, 0);
-    const fin = new Date(f); fin.setHours(20, 0, 0, 0);
-    return now >= deb && now <= fin;
-  });
+// Permanences : astreintes hebdomadaires (affichées de la relève à la relève suivante)
+// et permanences WE / fériés (affichées 24 h avant le début, jusqu'à 30 min après la fin).
+const AVANT_WE_MS = 24 * 3600e3, APRES_WE_MS = 30 * 60e3;
+function permanencesActives(){
+  const now = Date.now(), blocs = tri(DATA.Blocs_permanence || []);
+  const parId = Object.fromEntries(blocs.map(b => [b.id, b]));
+  const actifs = new Map();
+  const ajoute = (b, l, hebdo) => {
+    if (!actifs.has(b.id)) actifs.set(b.id, {b, hebdo, l: []});
+    actifs.get(b.id).l.push(l);
+  };
+  for (const l of tri(DATA.Astreintes_semaine || [])) {
+    const b = parId[l.Bloc]; if (!b || vide(l.Nom) || !l.Debut || !l.Fin) continue;
+    if (now >= l.Debut * 1000 && now < l.Fin * 1000) ajoute(b, l, true);
+  }
+  for (const l of tri(DATA.Permanence_WE || [])) {
+    const b = parId[l.Bloc]; if (!b || vide(l.Nom) || !l.Debut || !l.Fin) continue;
+    if (now >= l.Debut * 1000 - AVANT_WE_MS && now < l.Fin * 1000 + APRES_WE_MS) ajoute(b, l, false);
+  }
+  return blocs.filter(b => actifs.has(b.id)).map(b => actifs.get(b.id));
 }
 
 function pagePompiers(){
@@ -388,21 +400,21 @@ function pageConsignes(liste){
     return `<div class="consigne-item">${per ? `<span class="per">${per}</span>` : ""}→ ${esc(c.Consigne)}</div>`;
   }).join("") + `</div>`;
 }
-function pagePermanence(p){
-  const blocs = [];
-  for (const l of tri(DATA.Permanence_WE || [])) {
-    if (vide(l.Nom)) continue;
-    let b = blocs.find(x => x.nom === l.Bloc); if (!b) blocs.push(b = {nom: l.Bloc, hb: l.Horaire_bloc, l: []}); b.l.push(l);
-  }
-  const d = dateGrist(p.Debut), f = dateGrist(p.Fin);
-  const titre = `${vide(p.Libelle) ? "" : esc(p.Libelle) + " · "}du ${fmtJour(d)} 06:00 au ${fmtJour(f)} 20:00`;
-  if (!blocs.length) return `<div class="perm-titre">${titre}</div><p class="vide-msg">Tableau de permanence non renseigné.</p>`;
-  return `<div class="perm-titre">${titre}</div><div class="perm">` + blocs.map(b =>
-    `<div class="bloc"><h3>${esc(b.nom)}</h3>${vide(b.hb) ? "" : `<div class="hb">${esc(b.hb)}</div>`}` + b.l.map(l => {
-      const fct = [l.Fonction].filter(x => !vide(x)).map(esc).join(" · ");
-      const tels = (vide(l.Tel_direct) ? "" : `<div>${esc(l.Tel_direct)}</div>`) + (vide(l.Tel_pro) ? "" : `<div class="pro">${esc(l.Tel_pro)}</div>`);
-      return `<div class="ligne"><div>${fct ? `<div class="fct">${fct}</div>` : ""}${vide(l.Jours) && vide(l.Horaire) ? "" : `<div class="jours">${esc(l.Jours || "")}${vide(l.Horaire) ? "" : ` <span class="hor">${esc(l.Horaire)}</span>`}</div>`}<div class="qui">${vide(l.Grade) ? "" : `<small>${esc(l.Grade)}</small>`}${esc(l.Nom)}</div></div><div class="tels">${tels}</div></div>`;
-  }).join("") + `</div>`).join("") + `</div>`;
+const permHeure = d => pad(d.getHours()) + ":" + pad(d.getMinutes());
+const permDH = s => { const d = new Date(s * 1000); return fmtJour(d) + " " + permHeure(d); };
+function pagePermanence(blocs){
+  return `<div class="perm">` + blocs.map(({b, hebdo, l}) => {
+    const deb = Math.min(...l.map(x => x.Debut)), fin = Math.max(...l.map(x => x.Fin));
+    const hb = !vide(b.Horaire_bloc) ? b.Horaire_bloc
+      : (!hebdo && !vide(l[0].Horaire_bloc)) ? l[0].Horaire_bloc
+      : hebdo ? `jusqu'au ${permDH(fin)}` : `du ${permDH(deb)} au ${permDH(fin)}`;
+    return `<div class="bloc"><h3>${esc(b.Bloc)}</h3><div class="hb">${esc(hb)}</div>` + l.map(x => {
+      const fct = vide(x.Fonction) ? "" : esc(x.Fonction);
+      const tels = (vide(x.Tel_direct) ? "" : `<div>${esc(x.Tel_direct)}</div>`) + (vide(x.Tel_pro) ? "" : `<div class="pro">${esc(x.Tel_pro)}</div>`);
+      const jh = vide(x.Jours) && vide(x.Horaire) ? "" : `<div class="jours">${esc(x.Jours || "")}${vide(x.Horaire) ? "" : ` <span class="hor">${esc(x.Horaire)}</span>`}</div>`;
+      return `<div class="ligne"><div>${fct ? `<div class="fct">${fct}</div>` : ""}${jh}<div class="qui">${vide(x.Grade) ? "" : `<small>${esc(x.Grade)}</small>`}${esc(x.Nom)}</div></div><div class="tels">${tels}</div></div>`;
+    }).join("") + `</div>`;
+  }).join("") + `</div>`;
 }
 
 function listePages(){
@@ -417,8 +429,8 @@ function listePages(){
   }
   const c = consignesVisibles();
   if (c.length) pages.push({cle: "consignes", titre: "Consignes · Attention particulière", couleur: "var(--c-consignes)", html: () => pageConsignes(c)});
-  const p = periodeWE();
-  if (p) pages.push({cle: "permanence", titre: "Permanences WE & jours fériés", couleur: "var(--c-perm)", html: () => pagePermanence(p)});
+  const p = permanencesActives();
+  if (p.length) pages.push({cle: "permanence", titre: "Permanences", couleur: "var(--c-perm)", html: () => pagePermanence(p)});
   return FIGE ? pages.filter(x => x.cle === FIGE).slice(0, 1) : pages;
 }
 
