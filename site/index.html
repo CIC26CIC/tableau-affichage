@@ -126,6 +126,7 @@ html,body{height:100%;overflow:hidden;background:#000;font-family:"Marianne",Ari
    Options : ?fige=pompiers|numeros|manif|consignes|permanence  (bloque une page, pour les tests)
    ============================================================ */
 const DUREE_PAGE = 5000;          // 5 secondes par page
+const DUREE_PAGE_PERMANENCES = 8000;  // 8 secondes pour la page Permanences
 const RAFRAICHISSEMENT = 60000;   // relecture Grist toutes les 60 s
 const HEURE_BASCULE_GARAGES = 8;  // les permanences garages changent à 08:00
 const MANIF_AVANT_H = 24, MANIF_APRES_MIN = 90;
@@ -207,7 +208,7 @@ function demanderPhrase(erreur){
   $("#fphrase").addEventListener("submit", ev => {
     ev.preventDefault(); const v = $("#iphrase").value; if (!v) return;
     try { localStorage.setItem(CLE_PHRASE, v); } catch(e) { window.__phrase = v; }
-    c.classList.remove("on"); c.innerHTML = ""; charger().then(() => { if (index < 0) pageSuivante(); });
+    c.classList.remove("on"); c.innerHTML = ""; charger().then(() => { if (index < 0) tourner(); });
   });
   setTimeout(() => $("#iphrase") && $("#iphrase").focus(), 50);
 }
@@ -430,14 +431,19 @@ function listePages(){
   const c = consignesVisibles();
   if (c.length) pages.push({cle: "consignes", titre: "Consignes · Attention particulière", couleur: "var(--c-consignes)", html: () => pageConsignes(c)});
   const p = permanencesActives();
-  if (p.length) pages.push({cle: "permanence", titre: "Permanences", couleur: "var(--c-perm)", html: () => pagePermanence(p)});
+  if (p.length) pages.push({cle: "permanence", titre: "Permanences", couleur: "var(--c-perm)", html: () => pagePermanence(p), duree: DUREE_PAGE_PERMANENCES});
   return FIGE ? pages.filter(x => x.cle === FIGE).slice(0, 1) : pages;
 }
 
 let index = -1;
+let minuteurPage = null;
+function tourner(){
+  clearTimeout(minuteurPage);
+  minuteurPage = setTimeout(tourner, pageSuivante() || DUREE_PAGE);
+}
 function pageSuivante(){
-  if (!DATA) return;
-  const pages = listePages(); if (!pages.length) return;
+  if (!DATA) return DUREE_PAGE;
+  const pages = listePages(); if (!pages.length) return DUREE_PAGE;
   index = (index + 1) % pages.length;
   const p = pages[index];
   const page = $("#page");
@@ -446,6 +452,7 @@ function pageSuivante(){
   $("#titre").textContent = p.titre;
   $("#points").innerHTML = pages.length > 1 ? pages.map((_, i) => `<span class="${i === index ? "on" : ""}"></span>`).join("") : "";
   try { $("#contenu").innerHTML = `<div class="fit">${p.html()}</div>`; ajusterPage(); } catch (e) { console.error(e); $("#contenu").innerHTML = `<p class="vide-msg">Erreur d'affichage.</p>`; }
+  return p.duree || DUREE_PAGE;
 }
 
 // Réduit la page si son contenu dépasse la zone (beaucoup de lignes, texte long)
@@ -512,8 +519,7 @@ async function demarrer(){
   }
   horloge(); setInterval(horloge, 1000);
   await charger();
-  pageSuivante();
-  setInterval(pageSuivante, DUREE_PAGE);
+  tourner();
   setInterval(charger, RAFRAICHISSEMENT);
   setInterval(() => DATA && rendreGarages(), 60000);     // bascule de 08:00
   window.addEventListener("resize", () => DATA && rendreGarages());
