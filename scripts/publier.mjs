@@ -55,11 +55,15 @@ async function publicationActuelle() {
 const tables = {};
 for (const t of TABLES) tables[t] = await lireTable(t);
 // Permanences : on ne publie que les lignes remplies, en cours ou des 5 prochaines semaines.
+// Les services « Papier seulement » n'ont pas d'heure d'affichage : ils ne sont jamais publiés.
 const maintenant = Date.now() / 1000;
 tables.Permanences = tables.Permanences
-  .filter(l => String(l.Nom ?? "").trim() && l.Fin > maintenant && l.Debut < maintenant + 35 * 86400)
+  .filter(l => String(l.Nom ?? "").trim() && typeof l.Affiche_des === "number" && l.Fin > maintenant && l.Debut < maintenant + 35 * 86400)
   .map(({ id, Service, Ferie, Nom, Grade, Tel_direct, Tel_TPH, Debut, Fin, Affiche_des, Tri }) =>
     ({ id, Service, Ferie, Nom, Grade, Tel_direct, Tel_TPH, Debut, Fin, Affiche_des, Tri }));
+tables.Services_permanence = tables.Services_permanence
+  .filter(s => !String(s.Support ?? "").startsWith("Papier"))
+  .map(({ id, Ordre, Service, Remplace_ferie }) => ({ id, Ordre, Service, Remplace_ferie }));
 console.log("Lecture Grist : OK (" + TABLES.length + " tables)");
 
 const ancienne = await publicationActuelle();
