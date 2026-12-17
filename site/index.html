@@ -88,6 +88,7 @@ html,body{height:100%;overflow:hidden;background:#000;font-family:"Marianne",Ari
 .ligne .fct{font-size:2vh;color:var(--gris);font-weight:500}
 .ligne .jours{font-size:4vh;font-weight:700;color:var(--c-perm);line-height:1.15}
 .ligne .jours .hor{font-size:3.3vh;color:#3A3A3A;font-weight:600;white-space:nowrap}
+.ligne.propre{flex-wrap:wrap;row-gap:0}.ligne.propre .jours{flex:0 0 100%}
 .ligne .qui{font-size:4.8vh;font-weight:700;line-height:1.15}
 .ligne .qui small{display:block;font-size:2.1vh;font-weight:500}
 .ligne .tels{font-size:4.6vh;font-weight:700;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1.2}
@@ -132,7 +133,7 @@ const HEURE_BASCULE_GARAGES = 8;  // les permanences garages changent à 08:00
 const MANIF_AVANT_H = 24, MANIF_APRES_MIN = 90;
 const MANIF_PAR_PAGE = 4;
 const TABLES = ["Bandeau","Consignes","Manifestations","Codes_pompiers","Numeros_utiles","Garages",
-                "Types_permanence","Planning_garages","Permanence_WE_periode","Permanence_WE","Blocs_permanence","Astreintes_semaine"];
+                "Types_permanence","Planning_garages","Services_permanence","Permanences"];
 
 const params = new URLSearchParams(location.search);
 const MODE = params.has("demo") ? "demo" : (typeof grist !== "undefined" || params.has("widget")) ? "widget" : params.has("relais") ? "relais" : "chiffre";
@@ -341,26 +342,18 @@ function consignesVisibles(){
     return (!d || d <= auj) && (!f || f >= auj);
   }).sort((a, b) => (a.Date_debut || 0) - (b.Date_debut || 0));
 }
-// Permanences : astreintes hebdomadaires (affichées de la relève à la relève suivante)
-// et permanences WE / fériés (affichées 24 h avant le début, jusqu'à 30 min après la fin).
-const AVANT_WE_MS = 24 * 3600e3, APRES_WE_MS = 30 * 60e3;
-function permanencesActives(){
-  const now = Date.now(), blocs = tri(DATA.Blocs_permanence || []);
-  const parId = Object.fromEntries(blocs.map(b => [b.id, b]));
-  const actifs = new Map();
-  const ajoute = (b, l, hebdo) => {
-    if (!actifs.has(b.id)) actifs.set(b.id, {b, hebdo, l: []});
-    actifs.get(b.id).l.push(l);
-  };
-  for (const l of tri(DATA.Astreintes_semaine || [])) {
-    const b = parId[l.Bloc]; if (!b || vide(l.Nom) || !l.Debut || !l.Fin) continue;
-    if (now >= l.Debut * 1000 && now < l.Fin * 1000) ajoute(b, l, true);
-  }
-  for (const l of tri(DATA.Permanence_WE || [])) {
-    const b = parId[l.Bloc]; if (!b || vide(l.Nom) || !l.Debut || !l.Fin) continue;
-    if (now >= l.Debut * 1000 - AVANT_WE_MS && now < l.Fin * 1000 + APRES_WE_MS) ajoute(b, l, false);
-  }
-  return blocs.filter(b => actifs.has(b.id)).map(b => actifs.get(b.id));
+// Permanences : Grist calcule pour chaque ligne Debut, Fin et Affiche_des (heure exacte ou 1 h avant).
+// La page n'affiche que les lignes dont le nom est rempli, de Affiche_des jusqu'à Fin.
+function permanencesActives(now = Date.now()){
+  const s = now / 1000, num = v => typeof v === "number";
+  const services = tri(DATA.Services_permanence || []);
+  const lignes = (DATA.Permanences || []).filter(l => !vide(l.Nom) && num(l.Debut) && num(l.Fin) && num(l.Affiche_des));
+  const actives = lignes.filter(l => s >= l.Affiche_des && s < l.Fin);
+  // Jour férié : un service de semaine s'efface dès que son remplaçant (W-E/férié) est renseigné et en cours.
+  const remplace = b => b.Remplace_ferie && actives.some(l => l.Service === b.Remplace_ferie && l.Ferie);
+  return services.filter(b => !remplace(b))
+    .map(b => ({b, l: actives.filter(l => l.Service === b.id).sort((x, y) => (x.Tri || 0) - (y.Tri || 0) || x.id - y.id)}))
+    .filter(x => x.l.length);
 }
 
 function pagePompiers(){
@@ -403,17 +396,18 @@ function pageConsignes(liste){
 }
 const permHeure = d => pad(d.getHours()) + ":" + pad(d.getMinutes());
 const permDH = s => { const d = new Date(s * 1000); return fmtJour(d) + " " + permHeure(d); };
+const permPlage = l => {
+  const d = new Date(l.Debut * 1000), f = new Date(l.Fin * 1000);
+  return memeJour(d, f) ? `${fmtJour(d)} de ${permHeure(d)} à ${permHeure(f)}` : `du ${permDH(l.Debut)} au ${permDH(l.Fin)}`;
+};
 function pagePermanence(blocs){
-  return `<div class="perm">` + blocs.map(({b, hebdo, l}) => {
-    const deb = Math.min(...l.map(x => x.Debut)), fin = Math.max(...l.map(x => x.Fin));
-    const hb = !vide(b.Horaire_bloc) ? b.Horaire_bloc
-      : (!hebdo && !vide(l[0].Horaire_bloc)) ? l[0].Horaire_bloc
-      : hebdo ? `jusqu'au ${permDH(fin)}` : `du ${permDH(deb)} au ${permDH(fin)}`;
-    return `<div class="bloc"><h3>${esc(b.Bloc)}</h3><div class="hb">${esc(hb)}</div>` + l.map(x => {
-      const fct = vide(x.Fonction) ? "" : esc(x.Fonction);
-      const tels = (vide(x.Tel_direct) ? "" : `<div>${esc(x.Tel_direct)}</div>`) + (vide(x.Tel_pro) ? "" : `<div class="pro">${esc(x.Tel_pro)}</div>`);
-      const jh = vide(x.Jours) && vide(x.Horaire) ? "" : `<div class="jours">${esc(x.Jours || "")}${vide(x.Horaire) ? "" : ` <span class="hor">${esc(x.Horaire)}</span>`}</div>`;
-      return `<div class="ligne"><div>${fct ? `<div class="fct">${fct}</div>` : ""}${jh}<div class="qui">${vide(x.Grade) ? "" : `<small>${esc(x.Grade)}</small>`}${esc(x.Nom)}</div></div><div class="tels">${tels}</div></div>`;
+  return `<div class="perm">` + blocs.map(({b, l}) => {
+    // horaire commun dans l'en-tête ; un agent aux horaires différents les affiche sur sa propre ligne
+    const commun = l[0], pareil = x => x.Debut === commun.Debut && x.Fin === commun.Fin;
+    return `<div class="bloc"><h3>${esc(b.Service)}</h3><div class="hb">${esc(permPlage(commun))}</div>` + l.map(x => {
+      const tels = (vide(x.Tel_direct) ? "" : `<div>${esc(x.Tel_direct)}</div>`) + (vide(x.Tel_TPH) ? "" : `<div class="pro">${esc(x.Tel_TPH)}</div>`);
+      const jh = pareil(x) ? "" : `<div class="jours"><span class="hor">${esc(permPlage(x))}</span></div>`;
+      return `<div class="ligne${jh ? " propre" : ""}">${jh}<div><div class="qui">${vide(x.Grade) ? "" : `<small>${esc(x.Grade)}</small>`}${esc(x.Nom)}</div></div><div class="tels">${tels}</div></div>`;
     }).join("") + `</div>`;
   }).join("") + `</div>`;
 }
@@ -498,13 +492,13 @@ function demo(){
     Garages: g.map((n,i)=>({id:i+1, Nom_affiche:n})),
     Types_permanence: [["AVP","#A9C8F2"],["LACRA","#CDB8EC"],["Fourriere_BLV_PLV","#B4E1C2"],["Fourriere_Valence","#A6E3E3"],["Poids_lourd","#F9C9A3"],["Pompes_funebres","#D5D5D5"]].map((x,i)=>({id:i+1,Ordre:i+1,Colonne:x[0],Libelle:x[0],Couleur:x[1]})),
     Planning_garages: [-1,0].map(o => ({id:o+2, Date: j(o), AVP:6, LACRA:8, Fourriere_BLV_PLV:1, Fourriere_Valence:4, Poids_lourd:9, Pompes_funebres:12})),
-    Permanence_WE_periode: [{id:1, Debut: j(0), Fin: j(1), Libelle:""}],
-    Permanence_WE: [
-      ["Astreinte chef de service","","Chef de service","Commissaire","DUPONT","06 00 00 00 00"],["Commandement départemental","","Commandement","Commandant divisionnaire","MARTIN","06 00 00 00 00"],
-      ["Astreinte Division de la Police Scientifique","","Week-end (+ férié) · du ven. 08:00 au lun. 08:00","","RICHARD",""],["SDRT","","Permanence · du ven. 12:00 au ven. 12:00","","DURAND",""],
-      ["SIPJ – DCOS","","Permanence","Brigadier Chef","LEROY","06 00 00 00 00"],["CPN Valence – Permanence OPJ","du sam. 08:00 au dim. 18:00","sam. + dim.","Brigadier Chef","MOREAU","06 00 00 00 00"],["CPN Valence – Permanence OPJ","du sam. 08:00 au dim. 18:00","sam.","Major","SIMON",""],
-      ["CPN Valence – Plaintes","","sam.","Brigadier Chef","LAURENT",""],["CPN Valence – Plaintes","","dim. + férié","Gardien de la Paix","LEFEBVRE",""]
-    ].map((x,i)=>({id:i+1,Ordre:i+1,Bloc:x[0],Horaire_bloc:x[1],Fonction:x[2],Grade:x[3],Nom:x[4],Tel_direct:"326 0"+(10+i),Tel_pro:x[5]}))
+...(() => { const s = now / 1000, h = 3600, j7 = 7 * 24 * h, r = Math.floor(s / h) * h;
+      const serv = ["Astreinte Chef de service","Commandement départemental","SDRT","CPN Valence – Permanence OPJ","CPN Valence – Plaintes"];
+      return {Services_permanence: serv.map((x, i) => ({id:i+1, Ordre:i+1, Service:x, Remplace_ferie:0})),
+        Permanences: [[1,"Commissaire","DUPONT","326 010","06 00 00 00 00",j7],[2,"Commandant","MARTIN","","06 00 00 00 00",24*h],[3,"Major","DURAND","","06 00 00 00 00",j7],
+          [4,"Brigadier Chef","MOREAU","326 014","06 00 00 00 00",24*h],[4,"Gardien de la Paix","LEROY","326 015","",24*h],[5,"Gardien de la Paix","PETIT","326 016","",24*h],[5,"Gardien de la Paix","ROUX","326 017","",8*h]]
+          .map((x, i) => ({id:i+1, Service:x[0], Ferie:0, Tri:i, Grade:x[1], Nom:x[2], Tel_direct:x[3], Tel_TPH:x[4], Debut:r-h, Affiche_des:r-2*h, Fin:r-h+x[5]}))};
+    })()
   };
 }
 
