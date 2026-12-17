@@ -9,8 +9,7 @@ const {
   GRIST_DOC_ID, GRIST_API_KEY, ECRAN_PHRASE, PAGES_URL = "", FORCE = "", GITHUB_OUTPUT,
 } = process.env;
 const TABLES = ["Bandeau", "Consignes", "Manifestations", "Codes_pompiers", "Numeros_utiles", "Garages",
-  "Types_permanence", "Planning_garages", "Permanence_WE_periode", "Permanence_WE",
-  "Blocs_permanence", "Astreintes_semaine"];
+  "Types_permanence", "Planning_garages", "Services_permanence", "Permanences"];
 const ITER = 250000;
 const RAFRAICHIR_MIN = 55;   // republie au moins toutes les heures (preuve de bon fonctionnement)
 
@@ -55,6 +54,12 @@ async function publicationActuelle() {
 
 const tables = {};
 for (const t of TABLES) tables[t] = await lireTable(t);
+// Permanences : on ne publie que les lignes remplies, en cours ou des 5 prochaines semaines.
+const maintenant = Date.now() / 1000;
+tables.Permanences = tables.Permanences
+  .filter(l => String(l.Nom ?? "").trim() && l.Fin > maintenant && l.Debut < maintenant + 35 * 86400)
+  .map(({ id, Service, Ferie, Nom, Grade, Tel_direct, Tel_TPH, Debut, Fin, Affiche_des, Tri }) =>
+    ({ id, Service, Ferie, Nom, Grade, Tel_direct, Tel_TPH, Debut, Fin, Affiche_des, Tri }));
 console.log("Lecture Grist : OK (" + TABLES.length + " tables)");
 
 const ancienne = await publicationActuelle();
